@@ -34,11 +34,18 @@ export interface BriefStrong {
   members: number | null;
 }
 
-export interface BriefIndustryBreadth {
+export interface BriefIndustryBreadthRow {
   industry: string;
+  /** 近 20 个交易日逐日值（与 dates 对齐），缺失为 null */
+  values: (number | null)[];
   avg5: number | null;
   last: number | null;
   members: number | null;
+}
+
+export interface BriefIndustryBreadth {
+  dates: string[];
+  rows: BriefIndustryBreadthRow[];
 }
 
 export interface BriefBreadthDay {
@@ -111,7 +118,7 @@ export interface MarketBrief {
   breadth: BriefBreadth;
   verdict: string;
   breadth_history?: BriefBreadthDay[];
-  industry_breadth?: BriefIndustryBreadth[];
+  industry_breadth?: BriefIndustryBreadth;
   strong: BriefStrong[];
   industries_top: BriefIndustry[];
   picks: BriefPick[];

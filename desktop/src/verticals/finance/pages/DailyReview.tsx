@@ -306,6 +306,7 @@ export function DailyReview() {
 
   /** 本地技能：近 20 个交易日广度（日期做列，指标做行） */
   const history = brief?.breadth_history ?? [];
+  const ib = brief?.industry_breadth && "rows" in brief.industry_breadth ? brief.industry_breadth : null;
   const breadthRows: { label: string; value: (d: BriefBreadthDay) => ReactNode; tone?: (d: BriefBreadthDay) => string }[] = [
     { label: "上涨占比", value: (d) => d.up_pct == null ? "—" : `${d.up_pct}%` },
     { label: "52 周新高", value: (d) => d.nh ?? "—" },
@@ -490,31 +491,37 @@ export function DailyReview() {
               )}
             </div>
 
-            {brief.industry_breadth && brief.industry_breadth.length > 0 && (
+            {ib && ib.rows.length > 0 && (
               <div className="mt-4">
                 <div className="mb-2 flex flex-wrap items-baseline gap-2">
-                  <h3 className="text-sm font-semibold">行业广度 · 站上 20EMA（5 日均值）</h3>
-                  <span className="text-[11px] text-muted-foreground">每个行业「成员站上自己 20EMA 的比例」最近 5 个交易日的均值，从高到低取前 10</span>
+                  <h3 className="text-sm font-semibold">行业广度 · 站上 20EMA（近 20 个交易日）</h3>
+                  <span className="text-[11px] text-muted-foreground">每格 = 该行业成员收盘站上自己 20EMA 的比例；按最近 5 日均值从高到低取前 10</span>
                 </div>
                 <div className="overflow-x-auto rounded-lg border border-border/60">
-                  <table className="w-full min-w-[560px] text-xs">
+                  <table className="w-full min-w-[1600px] text-[11px]">
                     <thead className="bg-muted/40 text-muted-foreground">
                       <tr>
-                        <th className="px-3 py-2 text-left font-medium">#</th>
-                        <th className="px-3 py-2 text-left font-medium">行业</th>
-                        <th className="px-2 py-2 text-right font-medium">5 日均值</th>
-                        <th className="px-2 py-2 text-right font-medium">最新</th>
-                        <th className="px-2 py-2 text-right font-medium">成员数</th>
+                        <th className="sticky left-0 z-10 whitespace-nowrap bg-muted px-2 py-2 text-left font-medium">行业</th>
+                        <th className="whitespace-nowrap px-2 py-2 text-right font-medium">5 日均值</th>
+                        {ib.dates.map((d) => (
+                          <th key={d} className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{d.slice(5)}</th>
+                        ))}
+                        <th className="whitespace-nowrap px-2 py-2 text-right font-medium">成员数</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {brief.industry_breadth.map((x, i) => (
+                      {ib.rows.map((x, i) => (
                         <tr key={x.industry} className="border-t border-border/40">
-                          <td className="px-3 py-1.5 text-muted-foreground">{i + 1}</td>
-                          <td className="px-3 py-1.5 font-medium">{x.industry}</td>
-                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.avg5 == null ? "—" : `${x.avg5}%`}</td>
-                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.last == null ? "—" : `${x.last}%`}</td>
-                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.members ?? "—"}</td>
+                          <td className="sticky left-0 z-10 whitespace-nowrap bg-background px-2 py-1.5 font-medium">
+                            {i + 1}. {x.industry}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums">{x.avg5 == null ? "—" : `${x.avg5}%`}</td>
+                          {ib.dates.map((d, j) => (
+                            <td key={d} className="whitespace-nowrap px-1.5 py-1.5 text-right font-mono tabular-nums">
+                              {x.values[j] == null ? "—" : `${x.values[j]}%`}
+                            </td>
+                          ))}
+                          <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums">{x.members ?? "—"}</td>
                         </tr>
                       ))}
                     </tbody>
