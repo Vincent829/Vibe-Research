@@ -20,6 +20,7 @@ import type { AbnormalResult } from "./abnormal.ts";
 import type { ReviewTiersResult } from "./reviewTiers.ts";
 import type { MarketBrief } from "./marketBrief.ts";
 import type { AiArchiveSummary, AiArchiveThread, AiArchiveTurnInput } from "../../../core/ai/archive.ts";
+import type { ScanCandidatesResult } from "./scanCandidates.ts";
 import type { EarningsBriefResult } from "./earningsBrief.ts";
 import type { ShareCardResult } from "./shareCard.ts";
 import type { VerdictResult } from "./verdicts.ts";
@@ -548,6 +549,10 @@ export const backend = {
   chatArchiveThread: (key: string) => call<AiArchiveThread>(`/chat-archive/thread?key=${encodeURIComponent(key)}`),
   chatArchiveTurn: (input: AiArchiveTurnInput) =>
     call<AiArchiveSummary>("/chat-archive", { method: "POST", body: JSON.stringify(input) }),
+
+  /** Sequoia-X（scan）候选名单 */
+  scanCandidates: (date?: string) =>
+    call<ScanCandidatesResult>(`/scan-candidates${date ? `?date=${encodeURIComponent(date)}` : ""}`),
 
   /**
    * 发起一次**六阶段个股研究**（公司画像 → 财务 → 一致预期 → 估值 → 风险 → 成稿）。

@@ -1,14 +1,15 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Star, Wallet } from "lucide-react";
+import { Star, Wallet, ListChecks } from "lucide-react";
 import { PageTabs } from "@/components/ui/PageTabs";
 import { storageGet, storageSet } from "@/lib/storage";
 import { Watchlist } from "./Watchlist";
 import { Portfolio } from "./Portfolio";
+import { Candidates } from "./Candidates";
 
-type Tab = "watch" | "hold";
+type Tab = "watch" | "hold" | "candidates";
 const TAB_KEY = "vr-my-stocks-tab";
-const isTab = (v: string | null): v is Tab => v === "watch" || v === "hold";
+const isTab = (v: string | null): v is Tab => v === "watch" || v === "hold" || v === "candidates";
 
 /** 自选与持仓：两张表放在一页里切换。地址里的 `?tab=` 说了算（旧的 /watchlist、/portfolio 跳过来会带上），没有就回到上次看的那页。 */
 export function MyStocks() {
@@ -23,7 +24,11 @@ export function MyStocks() {
     return next;
   }, { replace: true });
 
-  const tabs = <PageTabs label="自选与持仓" value={tab} onChange={pick}
-    options={[{ key: "watch", label: "自选", icon: Star }, { key: "hold", label: "持仓", icon: Wallet }]} />;
-  return tab === "watch" ? <Watchlist tabs={tabs} /> : <Portfolio tabs={tabs} />;
+  const tabs = <PageTabs label="自选、持仓与候选" value={tab} onChange={pick}
+    options={[
+      { key: "watch", label: "自选", icon: Star },
+      { key: "hold", label: "持仓", icon: Wallet },
+      { key: "candidates", label: "候选", icon: ListChecks },
+    ]} />;
+  return tab === "watch" ? <Watchlist tabs={tabs} /> : tab === "hold" ? <Portfolio tabs={tabs} /> : <Candidates tabs={tabs} />;
 }

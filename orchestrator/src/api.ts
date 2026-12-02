@@ -30,6 +30,7 @@ import { runView, runViewAction } from "./views.ts";
 // (Core 消费者靠副作用 import 硬接某个包,换垂类时靠入口 import 恢复不了 —— ESM 会缓存)。
 import "./finance/register_tasks.ts";
 import { marketBrief } from "./finance/market_brief.ts";
+import { readScanCandidates } from "./finance/scan_candidates.ts";
 import { archiveChatTurn, getChatArchive, listChatArchive } from "./chat_archive.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
@@ -210,7 +211,15 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
         const brief = marketBrief(ctx.repoRoot, url.searchParams.get("date") ?? undefined);
         return brief
           ? send(res, 200, brief)
-          : send(res, 404, { error: "no_market_brief", message: "还没有每日汇总数据；收盘后 19:30 的流水线跑完即可见。" });
+          : send(res, 404, { error: "no_market_brief", message: "还没有每日汇总数据；收盘后 19:00 的流水线跑完即可见。" });
+      }
+
+      // Sequoia-X（scan 技能）的候选名单
+      if (req.method === "GET" && url.pathname === "/scan-candidates") {
+        const scan = readScanCandidates(ctx.repoRoot, url.searchParams.get("date") ?? undefined);
+        return scan
+          ? send(res, 200, scan)
+          : send(res, 404, { error: "no_scan_candidates", message: "还没有扫描结果；Sequoia-X 跑完后可用。" });
       }
       // 设置页要看的有效配置。**只读** —— 不提供任何写入密钥的入口(见 service.productInfo)
       if (req.method === "GET" && url.pathname === "/product") return send(res, 200, productInfo(ctx));
