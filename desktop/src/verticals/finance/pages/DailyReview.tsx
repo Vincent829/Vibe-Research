@@ -16,6 +16,7 @@ import { api, ApiError, type GlobalIndex } from "@/lib/api";
 import { hasLlm, chatStream } from "@/lib/llm";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { ReviewTiersCard } from "@/components/ReviewTiersCard";
+import type { MarketBrief, BriefBreadthDay } from "@/lib/marketBrief";
 import { TIER_PROMPT_RULES, tiersSummary, type ReviewTiersResult } from "@/lib/reviewTiers";
 import { BREADTH_RULE, SPECULATION_RULE, aboveMa, blockOf, parseReview, reviewLines, staleNote, yiText, type ReviewBlockId } from "@/lib/marketReview";
 import { cn } from "@/lib/utils";
@@ -96,6 +97,9 @@ export function DailyReview() {
   const [globalIdx, setGlobalIdx] = useState<GlobalIndex[]>([]);
   const [globalErr, setGlobalErr] = useState<string | null>(null);
   const [globalDone, setGlobalDone] = useState(false);
+  /** 本地技能（breadth / industryRS）的每日汇总；缺失不代表市场没数据，只是流水线还没跑 */
+  const [brief, setBrief] = useState<MarketBrief | null>(null);
+  const [briefErr, setBriefErr] = useState<string | null>(null);
 
   /**
    * 🔴 业务日与各块状态**由 Core 一次算好**（`/page/review`），不再让每块自己判。
@@ -113,16 +117,20 @@ export function DailyReview() {
     fetchingRef.current = true;
     setOvDone(false); setPageMeta(null); setPageErr(null);
     setGlobalDone(false); setGlobalErr(null); setGlobalIdx([]);
+    setBrief(null); setBriefErr(null);
     const globalTask = api.globalIndices(refresh).then(setGlobalIdx)
       .catch((e) => setGlobalErr(e instanceof Error ? e.message : "全球指数获取失败"))
       .finally(() => setGlobalDone(true));
+    const briefTask = backend.marketBrief()
+      .then((b) => { setBrief(b); setBriefErr(null); })
+      .catch((e) => { setBrief(null); setBriefErr(e instanceof Error ? e.message : "每日汇总读取失败"); });
     // 默认要「今天·盘中」:盘中打开就是此刻的市场;盘前 / 收盘后 / 休市日后端不理会 live,照常给完整的一天
     const pageTask = backend.page("review", { ...(refresh ? { refresh: true } : {}), ...(view === "live" ? { mode: "live" as const } : {}) })
       .then(setPageMeta)
       // 🔴 不吞:取不到这一屏 = 业务日与缺口保护都没了,必须让用户看见
       .catch((e) => { setPageMeta(null); setPageErr(e instanceof Error ? e.message : String(e)); })
       .finally(() => setOvDone(true));
-    await Promise.allSettled([globalTask, pageTask]);
+    await Promise.allSettled([globalTask, pageTask, briefTask]);
     fetchingRef.current = false;
   };
 
@@ -296,6 +304,19 @@ export function DailyReview() {
   const hasIndustry = !!TV?.rows.some((r) => r.industry);
   const hasMcap = !!TV?.rows.some((r) => r.mcap !== null);
 
+  /** 本地技能：近 20 个交易日广度（日期做列，指标做行） */
+  const history = brief?.breadth_history ?? [];
+  const breadthRows: { label: string; value: (d: BriefBreadthDay) => ReactNode; tone?: (d: BriefBreadthDay) => string }[] = [
+    { label: "上涨占比", value: (d) => d.up_pct == null ? "—" : `${d.up_pct}%` },
+    { label: "52 周新高", value: (d) => d.nh ?? "—" },
+    { label: "52 周新低", value: (d) => d.nl ?? "—" },
+    { label: "净宽度", value: (d) => pctText(d.net_high, 2), tone: (d) => pctColor(d.net_high) },
+    { label: "20EMA", value: (d) => d.ma20 == null ? "—" : `${d.ma20}%` },
+    { label: "50SMA", value: (d) => d.ma50 == null ? "—" : `${d.ma50}%` },
+    { label: "200SMA", value: (d) => d.ma200 == null ? "—" : `${d.ma200}%` },
+    { label: "中证全指", value: (d) => d.index == null ? "—" : d.index.toLocaleString("zh-CN", { maximumFractionDigits: 0 }) },
+  ];
+
   return (
     <div>
       {/* 🔴 标题里的日期用 **Core 算出的业务日**,不用浏览器本地"今天"。业务日还没拿到就先不写日期,别先写一个再改。 */}
@@ -373,6 +394,148 @@ export function DailyReview() {
             v={V?.pe != null ? `${V.pe} 倍` : "—"}
             sub={V ? <>股息率 {V.dy ?? "—"}% · 10 年国债 {V.y10 ?? "—"}%</> : ovDone ? "没取到" : "加载中"} />
         </div>
+      </Section>
+
+      {/* 0.5 本地技能：市场宽度 + 强势板块（来自每日汇总 daily_<date>.json） */}
+      <Section icon={BarChart3} title="本地技能 · 市场宽度与强势板块"
+        hint={brief ? `${brief.date} · breadth / industryRS` : "收盘后 19:30 的流水线生成"}>
+        {!brief ? (
+          <p role="status" className="py-3 text-sm text-muted-foreground">
+            {briefErr ?? "还没有每日汇总数据；收盘后 19:30 流水线跑完即可见。"}
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Stat k="上涨占比" v={brief.breadth.up_pct == null ? "—" : `${brief.breadth.up_pct}%`}
+                sub={brief.breadth.up_n != null ? `${brief.breadth.up_n} / ${brief.breadth.up_total}` : "中证全指成分"} />
+              <Stat k="52 周净宽度" v={brief.breadth.net_high == null ? "—" : `${brief.breadth.net_high > 0 ? "+" : ""}${brief.breadth.net_high}%`}
+                sub="盘中口径 · 新高−新低 / 样本" />
+              <Stat k="站上 20EMA" v={brief.breadth.ma20 == null ? "—" : `${brief.breadth.ma20}%`}
+                sub={`50SMA ${brief.breadth.ma50 ?? "—"}% · 200SMA ${brief.breadth.ma200 ?? "—"}%`} />
+              <Stat k="净 ≥4%（单日）" v={brief.breadth.bins1 == null ? "—" : `${brief.breadth.bins1 > 0 ? "+" : ""}${brief.breadth.bins1}%`}
+                sub={`5 日 ${brief.breadth.bins5 ?? "—"}% · 20 日 ${brief.breadth.bins20 ?? "—"}%`} />
+            </div>
+
+            {history.length > 0 && (
+              <div className="mt-4">
+                <div className="mb-2 flex flex-wrap items-baseline gap-2">
+                  <h3 className="text-sm font-semibold">近 20 个交易日</h3>
+                  <span className="text-[11px] text-muted-foreground">同一条 breadth 序列，左老右新；百分比为全样本占比</span>
+                </div>
+                <div className="overflow-x-auto rounded-lg border border-border/60">
+                  <table className="w-full min-w-[1200px] text-[11px]">
+                    <thead className="bg-muted/40 text-muted-foreground">
+                      <tr>
+                        <th className="sticky left-0 z-10 whitespace-nowrap bg-muted px-2 py-2 text-left font-medium">指标</th>
+                        {history.map((d) => (
+                          <th key={d.date} className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{d.date.slice(5)}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {breadthRows.map((row) => (
+                        <tr key={row.label} className="border-t border-border/40">
+                          <td className="sticky left-0 z-10 whitespace-nowrap bg-background px-2 py-1.5 font-medium">{row.label}</td>
+                          {history.map((d) => (
+                            <td key={`${row.label}-${d.date}`} className={cn("whitespace-nowrap px-1.5 py-1.5 text-right font-mono tabular-nums", row.tone?.(d))}>
+                              {row.value(d)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4">
+              <div className="mb-2 flex flex-wrap items-baseline gap-2">
+                <h3 className="text-sm font-semibold">强势行业</h3>
+                <span className="text-[11px] text-muted-foreground">1-week RS = 99 且 1-month RS ≥ 80；RS 是本组自比位置，不是涨跌幅</span>
+              </div>
+              {brief.strong.length === 0 ? (
+                <p className="py-2 text-sm text-muted-foreground">今日没有行业同时满足两条门槛。</p>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-border/60">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/40 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium">行业</th>
+                        <th className="px-2 py-2 text-right font-medium">1w RS</th>
+                        <th className="px-2 py-2 text-right font-medium">1m RS</th>
+                        <th className="px-2 py-2 text-right font-medium">1w</th>
+                        <th className="px-2 py-2 text-right font-medium">1m</th>
+                        <th className="px-2 py-2 text-right font-medium">1d</th>
+                        <th className="px-2 py-2 text-right font-medium">广度</th>
+                        <th className="px-2 py-2 text-right font-medium">距高</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {brief.strong.map((s) => (
+                        <tr key={s.industry} className="border-t border-border/40">
+                          <td className="px-3 py-2 font-medium">{s.industry}</td>
+                          <td className="px-2 py-2 text-right font-mono tabular-nums">{s.rs_1w ?? "—"}</td>
+                          <td className="px-2 py-2 text-right font-mono tabular-nums">{s.rs_1m ?? "—"}</td>
+                          <td className={cn("px-2 py-2 text-right font-mono tabular-nums", pctColor(s.ret_1w))}>{pctText(s.ret_1w, 1)}</td>
+                          <td className={cn("px-2 py-2 text-right font-mono tabular-nums", pctColor(s.ret_1m))}>{pctText(s.ret_1m, 1)}</td>
+                          <td className={cn("px-2 py-2 text-right font-mono tabular-nums", pctColor(s.ret_1d))}>{pctText(s.ret_1d, 1)}</td>
+                          <td className="px-2 py-2 text-right font-mono tabular-nums">{s.breadth ?? "—"}</td>
+                          <td className="px-2 py-2 text-right font-mono tabular-nums">{s.off_high ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {brief.strong.some((s) => (s.top_gainers?.length ?? 0) > 0) && (
+              <div className="mt-4">
+                <div className="mb-2 flex flex-wrap items-baseline gap-2">
+                  <h3 className="text-sm font-semibold">强势行业 · 成分股涨幅前 10</h3>
+                  <span className="text-[11px] text-muted-foreground">按当日收盘涨幅排序；停牌 / 无前收的票跳过</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {brief.strong.filter((s) => (s.top_gainers?.length ?? 0) > 0).map((s) => (
+                    <div key={s.industry} className="rounded-lg border border-border/60 bg-muted/10">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-border/40 px-3 py-2">
+                        <h4 className="text-sm font-semibold">{s.industry}</h4>
+                        <span className="text-[11px] text-muted-foreground">1w RS {s.rs_1w ?? "—"} · 1m RS {s.rs_1m ?? "—"}</span>
+                      </div>
+                      <table className="w-full text-xs">
+                        <thead className="text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-1.5 text-left font-medium">#</th>
+                            <th className="px-2 py-1.5 text-left font-medium">代码</th>
+                            <th className="px-2 py-1.5 text-left font-medium">名称</th>
+                            <th className="px-2 py-1.5 text-right font-medium">收盘</th>
+                            <th className="px-2 py-1.5 text-right font-medium">涨幅</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {s.top_gainers!.map((g, i) => (
+                            <tr key={g.code} className="border-t border-border/30">
+                              <td className="px-3 py-1.5 text-muted-foreground">{i + 1}</td>
+                              <td className="px-2 py-1.5 font-mono tabular-nums">{g.code}</td>
+                              <td className="px-2 py-1.5">{g.name || "—"}</td>
+                              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{g.close == null ? "—" : g.close.toFixed(2)}</td>
+                              <td className={cn("px-2 py-1.5 text-right font-mono tabular-nums", pctColor(g.chg_pct))}>{pctText(g.chg_pct, 2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              数据来自本机 <code>每日汇总/{brief.source ?? `daily_${brief.date.replace(/-/g, "")}.json`}</code>；分位/RS 只描述位置，不是买卖信号。
+            </p>
+          </>
+        )}
       </Section>
 
       {/* 1. 指数 */}

@@ -372,7 +372,7 @@ export function MyReports() {
               {busy ? "上传中…" : taskBusy ? "材料任务进行中，暂不能更换资料" : "把研报拖到这里，或点击选择文件"}
             </span>
             <span className="text-xs text-muted-foreground/70">
-              支持 PDF / DOCX / TXT / MD / CSV，单个 ≤ 25MB，可一次多选
+              支持 PDF / DOCX / TXT / MD / CSV，单个 ≤ 50MB，可一次多选
             </span>
           </button>
           <input

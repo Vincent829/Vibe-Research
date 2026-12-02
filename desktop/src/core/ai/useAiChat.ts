@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const CHAT_KEY = "vr-ai-chat:";
 const EPOCH_KEY = "vr-ai-epoch:";
+const CHAT_TIME_KEY = "vr-ai-chat-time:";
 /** localStorage 总配额约 5MB，而一轮长回答可能上万字；不设上限迟早写爆，而且是静默失败 */
 const MAX_PERSISTED = 40;
 
@@ -93,14 +94,55 @@ export function completeTurns(msgs: AiMsg[]): AiMsg[] {
 export function dropChat(key: string): void {
   dropText(CHAT_KEY + key);
   dropText(EPOCH_KEY + key);
+  dropText(CHAT_TIME_KEY + key);
+}
+
+/** 只读：历史面板按 key 取一份已存的对话（不订阅、不触发请求） */
+export function readChat(key: string): AiMsg[] {
+  return loadChat(key);
+}
+
+export interface ChatHistoryEntry {
+  key: string;
+  title: string;
+  count: number;
+  updatedAt: number;
+}
+
+/** 列出所有按页面存下来的对话（`vr-ai-chat:*`），按最近保存时间倒序。 */
+export function listChatHistory(): ChatHistoryEntry[] {
+  const out: ChatHistoryEntry[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i);
+      if (!storageKey || !storageKey.startsWith(CHAT_KEY)) continue;
+      const key = storageKey.slice(CHAT_KEY.length);
+      const msgs = parseChat(readText(storageKey));
+      if (!msgs.length) continue;
+      const firstUser = msgs.find((m) => m.role === "user" && m.content.trim());
+      const title = (firstUser?.content ?? "").replace(/\s+/g, " ").trim().slice(0, 48) || "（空对话）";
+      out.push({
+        key,
+        title,
+        count: msgs.length,
+        updatedAt: Number(readText(CHAT_TIME_KEY + key) ?? 0) || 0,
+      });
+    }
+  } catch {
+    return out;
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt || b.count - a.count);
 }
 
 export function saveChat(key: string, msgs: AiMsg[]): boolean {
   const keep = completeTurns(msgs);
   if (!keep.length) {
+    dropText(CHAT_TIME_KEY + key);
     return dropText(CHAT_KEY + key);
   }
-  return writeText(CHAT_KEY + key, JSON.stringify(keep.slice(-MAX_PERSISTED)));
+  const ok = writeText(CHAT_KEY + key, JSON.stringify(keep.slice(-MAX_PERSISTED)));
+  if (ok) writeText(CHAT_TIME_KEY + key, String(Date.now()));
+  return ok;
 }
 
 const sameMsg = (a: AiMsg, b: AiMsg) => a.role === b.role && a.content === b.content;
@@ -158,6 +200,7 @@ export function clearChatStorage(key: string, next: number): boolean {
     }
   }
   dropText(chatKey);
+  dropText(CHAT_TIME_KEY + key);
   return true;
 }
 

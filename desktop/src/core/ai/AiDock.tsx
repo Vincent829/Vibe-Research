@@ -11,12 +11,13 @@
  * **与底部控制台共用同一份** —— 那些坑复制两遍必然有一份先坏，而且坏了看不出来。
  */
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Sparkles, Trash2, X } from "lucide-react";
+import { Sparkles, Trash2, X, History } from "lucide-react";
 
 import { cn } from "../lib/cn";
 import { AiComposer, AiMessages } from "./AiMessages";
 import { draftFor, useAiDraftInbox, useAiWired, useCurrentAiPage } from "./pageContext";
-import { type AiSend, useAiChat } from "./useAiChat";
+import { type AiSend, listChatHistory, readChat, useAiChat } from "./useAiChat";
+import type { AiArchive, AiArchiveMessage, AiArchiveSummary } from "./archive";
 
 export interface AiDockCopy {
   /** 按钮上的字 */
@@ -37,6 +38,8 @@ export interface AiDockProps {
   /** 模型配好了没；没配就只显示引导 */
   configured: boolean;
   copy: AiDockCopy;
+  /** 对话服务端留档；不传则只用浏览器本地历史 */
+  archive?: AiArchive;
   /** 每条回答下面挂什么（例如"存进记录"）。Core 不认识这些，垂类给 */
   renderReplyActions?: (reply: string, question: string) => ReactNode;
   renderReply?: (reply: string) => ReactNode;
@@ -55,7 +58,13 @@ export interface AiDockProps {
 /** 浮动按钮和外壳右上角其它按钮之间留的空 */
 const TRIGGER_GAP = 12;
 
-export function AiDock({ send, configured, copy, renderReplyActions, renderReply, renderSetup, displayText }: AiDockProps) {
+function quickHash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h).toString(36);
+}
+
+export function AiDock({ send, configured, copy, archive, renderReplyActions, renderReply, renderSetup, displayText }: AiDockProps) {
   const wired = useAiWired();
   const page = useCurrentAiPage();
   const [open, setOpen] = useState(false);
@@ -75,6 +84,61 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
   const chat = useAiChat(page?.key ?? "", send);
   const { abort } = chat;
   const pageKey = page?.key ?? "";
+  /** 历史面板：只读某一份已存对话，不切换 useAiChat 的 key（避免打断正在跑的回答） */
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [viewKey, setViewKey] = useState<string | null>(null);
+  const [viewMsgs, setViewMsgs] = useState<AiArchiveMessage[] | null>(null);
+  const [serverEntries, setServerEntries] = useState<AiArchiveSummary[]>([]);
+  const lastArchived = useRef<string | null>(null);
+  const historyMsgs = viewMsgs ?? (viewKey ? readChat(viewKey) : null);
+  const localEntries = historyOpen ? listChatHistory() : [];
+  const serverKeys = new Set(serverEntries.map((e) => e.key));
+  const historyEntries = historyOpen
+    ? [
+        ...serverEntries.map((e) => ({ ...e, source: "server" as const, updatedAtMs: Date.parse(e.updatedAt) || 0 })),
+        ...localEntries.filter((e) => !serverKeys.has(e.key)).map((e) => ({ ...e, source: "local" as const, updatedAtMs: e.updatedAt })),
+      ].sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+    : [];
+  const resetHistory = useCallback(() => {
+    setViewKey(null);
+    setViewMsgs(null);
+  }, []);
+  useEffect(() => {
+    resetHistory();
+    setHistoryOpen(false);
+  }, [pageKey, resetHistory]);
+
+  // 每完成一轮就写服务端留档（同一 turnId 幂等）；partial 的回答不存
+  useEffect(() => {
+    if (!archive || chat.loading || !page) return;
+    const msgs = chat.msgs;
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== "assistant" || last.partial || !last.content.trim()) return;
+    const user = [...msgs].reverse().find((m) => m.role === "user");
+    if (!user) return;
+    const id = `${msgs.length}:${quickHash(user.content)}:${quickHash(last.content)}`;
+    if (lastArchived.current === id) return;
+    lastArchived.current = id;
+    void archive.saveTurn({
+      key: pageKey,
+      title: page.title,
+      turn: {
+        id,
+        messages: [
+          { role: "user", content: user.content },
+          { role: "assistant", content: last.content },
+        ],
+      },
+    }).catch(() => {});
+  }, [archive, chat.loading, chat.msgs, page, pageKey]);
+
+  // 打开历史面板时读服务端列表
+  useEffect(() => {
+    if (!historyOpen || !archive) return;
+    let alive = true;
+    archive.list().then((xs) => { if (alive) setServerEntries(xs); }).catch(() => {});
+    return () => { alive = false; };
+  }, [historyOpen, archive]);
   // 输入框里的字记在哪一页名下：换了页就不再显示上一页没发出去的字
   const [input, setInput] = useState({ key: "", text: "" });
   const text = input.key === pageKey ? input.text : "";
@@ -147,7 +211,7 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
               <div className="min-w-0">
                 <span className="flex min-w-0 items-center gap-2 font-semibold">
                   <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="truncate">{copy.panel} · {page.title}</span>
+                  <span className="truncate">{copy.panel} · {viewKey ? "历史对话" : page.title}</span>
                 </span>
                 {copy.runtime && (
                   <span data-agent-runtime className="mt-1 flex items-center gap-1.5 pl-6 text-[10px] font-medium tracking-wide text-muted-foreground">
@@ -157,7 +221,16 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {chat.msgs.length > 0 && (
+                {viewKey && (
+                  <button onClick={resetHistory} className="text-[11px] text-primary" title="回到本页对话">
+                    返回本页
+                  </button>
+                )}
+                <button onClick={() => setHistoryOpen((v) => !v)} title="历史对话" aria-label="历史对话"
+                  className={cn("text-muted-foreground hover:text-foreground", historyOpen && "text-primary")}>
+                  <History className="h-4 w-4" />
+                </button>
+                {!viewKey && chat.msgs.length > 0 && (
                   <button onClick={chat.clear} title="清空本页对话" aria-label="清空本页对话"
                     className="text-muted-foreground hover:text-foreground">
                     <Trash2 className="h-4 w-4" />
@@ -168,6 +241,47 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
                 </button>
               </div>
             </div>
+
+            {historyOpen && (
+              <div className="border-b border-border/60 bg-muted/20 p-2">
+                <div className="mb-1 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+                  <span>历史对话（按页面分开）</span>
+                  <button onClick={() => setHistoryOpen(false)} className="text-primary">收起</button>
+                </div>
+                <p className="px-1 pb-1 text-[10px] text-muted-foreground/60">
+                  当前地址：{typeof window !== "undefined" ? window.location.origin : "—"}；只显示这个地址下保存的完整对话。
+                </p>
+                <div className="max-h-56 overflow-auto">
+                  {historyEntries.length === 0 ? (
+                    <p className="px-1 py-2 text-xs text-muted-foreground/70">还没有历史对话。</p>
+                  ) : historyEntries.map((e) => (
+                    <button key={e.key}
+                      onClick={() => {
+                        setHistoryOpen(false);
+                        if (e.key === pageKey) { resetHistory(); return; }
+                        if (e.source === "server" && archive) {
+                          void archive.load(e.key).then((t) => {
+                            setViewKey(e.key);
+                            setViewMsgs(t?.messages ?? []);
+                          }).catch(() => {});
+                        } else {
+                          setViewKey(e.key);
+                          setViewMsgs(readChat(e.key));
+                        }
+                      }}
+                      className={cn(
+                        "mb-1 block w-full rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                        viewKey === e.key ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted/40",
+                      )}>
+                      <span className="block truncate">{e.title}</span>
+                      <span className="block text-[10px] text-muted-foreground/60">
+                        {e.count} 条{e.updatedAtMs ? ` · ${new Date(e.updatedAtMs).toLocaleString("zh-CN", { hour12: false })}` : ""} · {e.source === "server" ? "服务端" : "本机"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {!configured ? (
               <div className="flex-1 space-y-4 overflow-auto p-4 text-sm">
@@ -185,25 +299,32 @@ export function AiDock({ send, configured, copy, renderReplyActions, renderReply
             ) : (
               <>
                 <AiMessages
-                  msgs={chat.msgs}
-                  loading={chat.loading}
-                  err={chat.err}
-                  info={chat.info}
+                  msgs={historyMsgs ?? chat.msgs}
+                  loading={historyMsgs ? false : chat.loading}
+                  err={historyMsgs ? null : chat.err}
+                  info={historyMsgs ? null : chat.info}
                   renderReply={renderReply}
                   notice={copy.notice}
-                  suggestions={page.suggestions}
-                  onPick={(x) => void chat.submit(x, decorate)}
+                  suggestions={historyMsgs ? [] : page.suggestions}
+                  onPick={(x) => { if (!historyMsgs) void chat.submit(x, decorate); }}
                   renderReplyActions={renderReplyActions}
                   displayText={displayText}
                 />
-                <AiComposer
-                  placeholder={copy.placeholder}
-                  value={text}
-                  onValueChange={setText}
-                  disabled={chat.loading}
-                  onStop={chat.loading ? chat.abort : undefined}
-                  onSend={(t) => void chat.submit(t, decorate)}
-                />
+                {historyMsgs ? (
+                  <div className="border-t border-border/60 p-3 text-xs text-muted-foreground">
+                    这是历史对话，只读。要接着聊，请切回本页。
+                    <button onClick={resetHistory} className="ml-2 text-primary">返回本页</button>
+                  </div>
+                ) : (
+                  <AiComposer
+                    placeholder={copy.placeholder}
+                    value={text}
+                    onValueChange={setText}
+                    disabled={chat.loading}
+                    onStop={chat.loading ? chat.abort : undefined}
+                    onSend={(t) => void chat.submit(t, decorate)}
+                  />
+                )}
               </>
             )}
           </aside>

@@ -175,6 +175,11 @@ export function FinanceAiDock() {
   return (
     <AiDock
       configured={runtime.status === "ok"}
+      archive={{
+        saveTurn: (input) => backend.chatArchiveTurn(input),
+        list: () => backend.chatArchiveList(),
+        load: (key) => backend.chatArchiveThread(key),
+      }}
       copy={{
         trigger: "问 Agent",
         panel: "研究助手",

@@ -29,6 +29,8 @@ import { runView, runViewAction } from "./views.ts";
 // **composition root**:插件在入口注册,Core 模块一律不 import 它
 // (Core 消费者靠副作用 import 硬接某个包,换垂类时靠入口 import 恢复不了 —— ESM 会缓存)。
 import "./finance/register_tasks.ts";
+import { marketBrief } from "./finance/market_brief.ts";
+import { archiveChatTurn, getChatArchive, listChatArchive } from "./chat_archive.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { updateAction, updateStatus } from "./update_check.ts";
@@ -202,6 +204,14 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       const parts = url.pathname.split("/").filter(Boolean);
       const q = Object.fromEntries(url.searchParams.entries());
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, version: productVersion() });
+
+      // 本地每日汇总（breadth / industryRS / CANSLIM）的机读快照，供「每日复盘」页读取
+      if (req.method === "GET" && url.pathname === "/market-brief") {
+        const brief = marketBrief(ctx.repoRoot, url.searchParams.get("date") ?? undefined);
+        return brief
+          ? send(res, 200, brief)
+          : send(res, 404, { error: "no_market_brief", message: "还没有每日汇总数据；收盘后 19:30 的流水线跑完即可见。" });
+      }
       // 设置页要看的有效配置。**只读** —— 不提供任何写入密钥的入口(见 service.productInfo)
       if (req.method === "GET" && url.pathname === "/product") return send(res, 200, productInfo(ctx));
       // 新版提示:GET 到点了才去 GitHub 查(每天一次,没查成隔一小时再试,5 秒超时);POST {action: disable|enable|skip|check, version?}
@@ -333,6 +343,23 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       if (req.method === "POST" && url.pathname === "/reports") {
         const b = await readBody(req, Math.ceil(REPORT_MAX_BYTES * 1.4) + 16 * 1024);
         return send(res, 200, await reportUpload(ctx, b));
+      }
+
+      // 网页对话的服务端留档：跨端口 / 跨浏览器也能翻到完整对话
+      if (req.method === "GET" && url.pathname === "/chat-archive") {
+        return send(res, 200, listChatArchive(ctx));
+      }
+      if (req.method === "GET" && url.pathname === "/chat-archive/thread") {
+        const t = getChatArchive(ctx, url.searchParams.get("key") ?? "");
+        return t ? send(res, 200, t) : send(res, 404, { error: "not_found", message: "没有这份对话的留档" });
+      }
+      if (req.method === "POST" && url.pathname === "/chat-archive") {
+        const b = await readBody(req, 2 * 1024 * 1024);
+        try {
+          return send(res, 200, archiveChatTurn(ctx, b));
+        } catch (e) {
+          return send(res, 400, { error: "bad_chat_archive", message: e instanceof Error ? e.message : "invalid" });
+        }
       }
       if (req.method === "POST" && parts[0] === "reports" && parts[1] && parts[2] === "delete" && parts.length === 3) {
         await readBody(req);

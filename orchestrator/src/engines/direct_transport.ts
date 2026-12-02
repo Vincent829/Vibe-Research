@@ -14,6 +14,11 @@
 import { maskKnownSecret } from "../agent_runner.ts";
 import { NON_PUBLIC_CODE, publicOnlyPost } from "../net_guard.ts";
 import { remotePageBaseUrlError } from "../runtime_provider.ts";
+import { randomUUID } from "node:crypto";
+
+// 本地补丁：OpenCode Go 的 /inference/go 端点要求 x-opencode-session，缺了返回 400 MissingSessionID。
+// 会话 ID 进程内固定即可（官方只要求稳定，用于路由与缓存）。
+const GO_SESSION_ID = `vibe-research-${randomUUID()}`;
 
 /** 一条对话消息。`tool` 角色用于把工具执行结果喂回模型。 */
 export interface ChatMessage {
@@ -242,7 +247,11 @@ export async function chatCompletion(req: ChatRequest): Promise<ChatReply> {
   if (req.signal?.aborted) timeout.abort();
 
   const startedAt = Date.now();
-  const headers = { "content-type": "application/json", authorization: `Bearer ${req.apiKey}` };
+  const headers: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${req.apiKey}` };
+  if (url.includes("opencode.ai/inference/go")) {
+    headers["x-opencode-session"] = GO_SESSION_ID;
+    headers["user-agent"] = "vibe-research/2.2.8";
+  }
   const publicOnly = req.publicOnly ?? publicOnlyByDefault(url);
   let res: Response;
   let raw: string;

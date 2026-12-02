@@ -18,7 +18,7 @@ import { atomicWrite, NOFOLLOW_FLAG } from "./fsutil.ts";
 import { currentPlugin } from "./plugin.ts";
 import { splitPageContext } from "./page_context.ts";
 
-export const REPORT_MAX_BYTES = 25 * 1024 * 1024;
+export const REPORT_MAX_BYTES = 50 * 1024 * 1024;
 export const REPORT_MAX_TEXT_CHARS = 1_000_000;
 export const REPORT_CONTEXT_MAX_CHARS = 12_000;
 const REPORT_ID_RE = /^[0-9a-f]{32}$/;
@@ -125,7 +125,7 @@ function decodeBase64(input: unknown): Buffer {
   }
   const buf = Buffer.from(payload, "base64");
   if (!buf.length) throw new ReportLibraryError("empty_report", "资料文件是空的");
-  if (buf.length > REPORT_MAX_BYTES) throw new ReportLibraryError("report_too_large", "单个资料文件不能超过 25MB");
+  if (buf.length > REPORT_MAX_BYTES) throw new ReportLibraryError("report_too_large", `单个资料文件不能超过 ${REPORT_MAX_BYTES / 1024 / 1024}MB`);
   return buf;
 }
 
