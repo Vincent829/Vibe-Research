@@ -32,15 +32,13 @@ export interface BriefStrong {
   off_high: number | null;
   breadth: number | null;
   members: number | null;
-  /** 该行业成分股按当日涨幅排序的前 10 名 */
-  top_gainers?: BriefGainer[];
 }
 
-export interface BriefGainer {
-  code: string;
-  name: string;
-  close: number | null;
-  chg_pct: number | null;
+export interface BriefIndustryBreadth {
+  industry: string;
+  avg5: number | null;
+  last: number | null;
+  members: number | null;
 }
 
 export interface BriefBreadthDay {
@@ -113,6 +111,7 @@ export interface MarketBrief {
   breadth: BriefBreadth;
   verdict: string;
   breadth_history?: BriefBreadthDay[];
+  industry_breadth?: BriefIndustryBreadth[];
   strong: BriefStrong[];
   industries_top: BriefIndustry[];
   picks: BriefPick[];

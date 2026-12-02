@@ -490,43 +490,35 @@ export function DailyReview() {
               )}
             </div>
 
-            {brief.strong.some((s) => (s.top_gainers?.length ?? 0) > 0) && (
+            {brief.industry_breadth && brief.industry_breadth.length > 0 && (
               <div className="mt-4">
                 <div className="mb-2 flex flex-wrap items-baseline gap-2">
-                  <h3 className="text-sm font-semibold">强势行业 · 成分股涨幅前 10</h3>
-                  <span className="text-[11px] text-muted-foreground">按当日收盘涨幅排序；停牌 / 无前收的票跳过</span>
+                  <h3 className="text-sm font-semibold">行业广度 · 站上 20EMA（5 日均值）</h3>
+                  <span className="text-[11px] text-muted-foreground">每个行业「成员站上自己 20EMA 的比例」最近 5 个交易日的均值，从高到低取前 10</span>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {brief.strong.filter((s) => (s.top_gainers?.length ?? 0) > 0).map((s) => (
-                    <div key={s.industry} className="rounded-lg border border-border/60 bg-muted/10">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-border/40 px-3 py-2">
-                        <h4 className="text-sm font-semibold">{s.industry}</h4>
-                        <span className="text-[11px] text-muted-foreground">1w RS {s.rs_1w ?? "—"} · 1m RS {s.rs_1m ?? "—"}</span>
-                      </div>
-                      <table className="w-full text-xs">
-                        <thead className="text-muted-foreground">
-                          <tr>
-                            <th className="px-3 py-1.5 text-left font-medium">#</th>
-                            <th className="px-2 py-1.5 text-left font-medium">代码</th>
-                            <th className="px-2 py-1.5 text-left font-medium">名称</th>
-                            <th className="px-2 py-1.5 text-right font-medium">收盘</th>
-                            <th className="px-2 py-1.5 text-right font-medium">涨幅</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {s.top_gainers!.map((g, i) => (
-                            <tr key={g.code} className="border-t border-border/30">
-                              <td className="px-3 py-1.5 text-muted-foreground">{i + 1}</td>
-                              <td className="px-2 py-1.5 font-mono tabular-nums">{g.code}</td>
-                              <td className="px-2 py-1.5">{g.name || "—"}</td>
-                              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{g.close == null ? "—" : g.close.toFixed(2)}</td>
-                              <td className={cn("px-2 py-1.5 text-right font-mono tabular-nums", pctColor(g.chg_pct))}>{pctText(g.chg_pct, 2)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
+                <div className="overflow-x-auto rounded-lg border border-border/60">
+                  <table className="w-full min-w-[560px] text-xs">
+                    <thead className="bg-muted/40 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium">#</th>
+                        <th className="px-3 py-2 text-left font-medium">行业</th>
+                        <th className="px-2 py-2 text-right font-medium">5 日均值</th>
+                        <th className="px-2 py-2 text-right font-medium">最新</th>
+                        <th className="px-2 py-2 text-right font-medium">成员数</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {brief.industry_breadth.map((x, i) => (
+                        <tr key={x.industry} className="border-t border-border/40">
+                          <td className="px-3 py-1.5 text-muted-foreground">{i + 1}</td>
+                          <td className="px-3 py-1.5 font-medium">{x.industry}</td>
+                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.avg5 == null ? "—" : `${x.avg5}%`}</td>
+                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.last == null ? "—" : `${x.last}%`}</td>
+                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">{x.members ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
