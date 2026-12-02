@@ -5,7 +5,7 @@ import { PageTabs } from "@/components/ui/PageTabs";
 import { storageGet, storageSet } from "@/lib/storage";
 import { Watchlist } from "./Watchlist";
 import { Portfolio } from "./Portfolio";
-import { Candidates } from "./Candidates";
+import { CandidateLists } from "./CandidateLists";
 
 type Tab = "watch" | "hold" | "candidates";
 const TAB_KEY = "vr-my-stocks-tab";
@@ -30,5 +30,5 @@ export function MyStocks() {
       { key: "hold", label: "持仓", icon: Wallet },
       { key: "candidates", label: "候选", icon: ListChecks },
     ]} />;
-  return tab === "watch" ? <Watchlist tabs={tabs} /> : tab === "hold" ? <Portfolio tabs={tabs} /> : <Candidates tabs={tabs} />;
+  return tab === "watch" ? <Watchlist tabs={tabs} /> : tab === "hold" ? <Portfolio tabs={tabs} /> : <CandidateLists tabs={tabs} />;
 }
